@@ -81,7 +81,7 @@ func Ensure(direct v1.JsonnetFile, vendorDir string, oldLocks *deps.Ordered) (*d
 			return nil, err
 		}
 		if !known(locks, name) {
-			if err := os.RemoveAll(dir); err != nil {
+			if err := removeBelow(vendorDir, name); err != nil {
 				return nil, err
 			}
 			if !strings.HasPrefix(name, ".tmp") {
@@ -153,31 +153,34 @@ func linkLegacy(vendorDir string, locks *deps.Ordered) error {
 			continue
 		}
 
-		legacyName := filepath.Join(vendorDir, d.LegacyName())
+		legacyName := d.LegacyName()
+		if err := checkName(legacyName); err != nil {
+			return errors.Wrapf(err, "linking legacy name of %s", d.Name())
+		}
 		pkgName := d.Name()
 
-		taken, err := checkLegacyNameTaken(legacyName, pkgName)
-		if err != nil {
-			fmt.Println(err)
-			continue
-		}
-		if taken {
-			continue
-		}
+		err := withRoot(vendorDir, func(r *os.Root) error {
+			taken, err := checkLegacyNameTaken(r, legacyName, pkgName)
+			if err != nil {
+				fmt.Println(err)
+				return nil
+			}
+			if taken {
+				return nil
+			}
 
-		// create the symlink
-		if err := os.Symlink(
-			filepath.Join(pkgName),
-			filepath.Join(legacyName),
-		); err != nil {
-			return err
+			// create the symlink
+			return r.Symlink(pkgName, legacyName)
+		})
+		if err != nil {
+			return errors.Wrapf(err, "linking legacy name of %s", d.Name())
 		}
 	}
 	return nil
 }
 
-func checkLegacyNameTaken(legacyName string, pkgName string) (bool, error) {
-	fi, err := os.Lstat(legacyName)
+func checkLegacyNameTaken(r *os.Root, legacyName string, pkgName string) (bool, error) {
+	fi, err := r.Lstat(legacyName)
 	if err != nil {
 		// does not exist: not taken
 		if os.IsNotExist(err) {
@@ -187,18 +190,20 @@ func checkLegacyNameTaken(legacyName string, pkgName string) (bool, error) {
 		return false, err
 	}
 
+	path := filepath.Join(r.Name(), legacyName)
+
 	// is it a symlink?
 	if fi.Mode()&os.ModeSymlink != 0 {
-		s, err := os.Readlink(legacyName)
+		s, err := r.Readlink(legacyName)
 		if err != nil {
 			return false, err
 		}
-		color.Yellow("WARN: cannot link '%s' to '%s', because package '%s' already uses that name. The absolute import still works\n", pkgName, legacyName, s)
+		color.Yellow("WARN: cannot link '%s' to '%s', because package '%s' already uses that name. The absolute import still works\n", pkgName, path, s)
 		return true, nil
 	}
 
 	// sth else
-	color.Yellow("WARN: cannot link '%s' to '%s', because the file/directory already exists. The absolute import still works.\n", pkgName, legacyName)
+	color.Yellow("WARN: cannot link '%s' to '%s', because the file/directory already exists. The absolute import still works.\n", pkgName, path)
 	return true, nil
 }
 
@@ -233,8 +238,9 @@ func ensure(direct *deps.Ordered, vendorDir, pathToParentModule string, locks *d
 		expectedSum := l.Sum
 
 		// either not present or not intact: download again
-		dir := filepath.Join(vendorDir, d.Name())
-		os.RemoveAll(dir)
+		if err := removeBelow(vendorDir, d.Name()); err != nil {
+			return nil, errors.Wrapf(err, "installing %s", d.Name())
+		}
 
 		locked, err := download(d, vendorDir, pathToParentModule)
 		if err != nil {

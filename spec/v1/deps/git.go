@@ -63,11 +63,7 @@ func (gs *Git) UnmarshalJSON(data []byte) error {
 		return err
 	}
 
-	if j.Subdir != "" {
-		gs.Subdir = "/" + strings.TrimPrefix(j.Subdir, "/")
-	}
-
-	tmp := parseGit(j.Remote)
+	tmp := parseGitURI(j.Remote)
 	if tmp == nil {
 		return fmt.Errorf("unable to parse git url `%s` ", j.Remote)
 	}
@@ -75,6 +71,58 @@ func (gs *Git) UnmarshalJSON(data []byte) error {
 	gs.User = tmp.Source.GitSource.User
 	gs.Repo = tmp.Source.GitSource.Repo
 	gs.Scheme = tmp.Source.GitSource.Scheme
+	gs.Subdir = ""
+	if j.Subdir != "" {
+		gs.Subdir = "/" + strings.TrimPrefix(j.Subdir, "/")
+	}
+
+	return gs.Validate()
+}
+
+// Validate returns an error if the package would not be installed strictly
+// below the vendor directory: Name() must not contain "." or ".." elements,
+// empty elements or backslashes. A trailing slash in Subdir is allowed.
+func (gs *Git) Validate() error {
+	for field, v := range map[string]string{"host": gs.Host, "user": gs.User, "repo": gs.Repo} {
+		if err := validatePath(v, false); err != nil {
+			return fmt.Errorf("invalid git %s %q: %w", field, v, err)
+		}
+	}
+	if repo := strings.TrimSuffix(gs.Repo, ".git"); repo != gs.Repo {
+		if err := validatePath(repo, false); err != nil {
+			return fmt.Errorf("invalid git repo %q: %w", gs.Repo, err)
+		}
+	}
+	// "/" is the whole repository, like ""
+	if sd := strings.TrimPrefix(gs.Subdir, "/"); sd != "" {
+		if err := validatePath(sd, true); err != nil {
+			return fmt.Errorf("invalid git subdir %q: %w", gs.Subdir, err)
+		}
+	}
+	return nil
+}
+
+// validatePath checks that p is a relative, slash-separated path that stays
+// where it is joined to: no "." or ".." elements, no empty elements (except a
+// trailing one if allowTrailingSlash) and no backslashes.
+func validatePath(p string, allowTrailingSlash bool) error {
+	if p == "" {
+		return fmt.Errorf("empty path")
+	}
+	if strings.Contains(p, `\`) {
+		return fmt.Errorf("backslashes are not allowed")
+	}
+	if allowTrailingSlash && len(p) > 1 {
+		p = strings.TrimSuffix(p, "/")
+	}
+	for _, e := range strings.Split(p, "/") {
+		switch e {
+		case "":
+			return fmt.Errorf("empty path elements are not allowed")
+		case ".", "..":
+			return fmt.Errorf("%q path elements are not allowed", e)
+		}
+	}
 	return nil
 }
 
@@ -116,7 +164,17 @@ var (
 	PathAndVersionRegex = `/(?P<subdir>.*)@(?P<version>.*)`
 )
 
+// parseGit parses uri into a git dependency. It returns nil if uri is not a
+// git uri, or if the dependency would not be installed below vendor/.
 func parseGit(uri string) *Dependency {
+	d := parseGitURI(uri)
+	if d == nil || d.Source.GitSource.Validate() != nil {
+		return nil
+	}
+	return d
+}
+
+func parseGitURI(uri string) *Dependency {
 	var d = Dependency{
 		Version: "master",
 		Source:  Source{},

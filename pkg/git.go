@@ -88,6 +88,14 @@ func gzipUntar(dst string, r io.Reader, subDir string) error {
 	}
 	defer gzr.Close()
 
+	// all entries are written through root, so neither ".." in their names
+	// nor symlinks from earlier entries can lead outside of dst
+	root, err := os.OpenRoot(dst)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+
 	tr := tar.NewReader(gzr)
 
 	for {
@@ -108,15 +116,17 @@ func gzipUntar(dst string, r io.Reader, subDir string) error {
 		if len(parts) < 2 {
 			continue
 		}
-		suffix := parts[1]
-		prefix := dst
+		name := strings.TrimSuffix(parts[1], "/")
+		if name == "" {
+			// the archive's top level directory
+			continue
+		}
+		if err := checkName(name); err != nil {
+			return err
+		}
 
-		// reconstruct the target parh for the archive entry
-		target := filepath.Join(prefix, suffix)
-
-		// if subdir is provided and target is not under it, skip it
-		subDirPath := filepath.Join(prefix, subDir)
-		if subDir != "" && !strings.HasPrefix(target, subDirPath) {
+		// if subdir is provided and the entry is not under it, skip it
+		if subDir != "" && !strings.HasPrefix(filepath.Join(dst, name), filepath.Join(dst, subDir)) {
 			continue
 		}
 
@@ -125,17 +135,17 @@ func gzipUntar(dst string, r io.Reader, subDir string) error {
 
 		// create directories as needed
 		case tar.TypeDir:
-			if err := os.MkdirAll(target, os.FileMode(header.Mode)); err != nil {
+			if err := root.MkdirAll(name, os.FileMode(header.Mode)); err != nil {
 				return err
 			}
 
 		case tar.TypeReg:
-			if err := os.MkdirAll(filepath.Dir(target), os.ModePerm); err != nil {
+			if err := root.MkdirAll(filepath.Dir(name), os.ModePerm); err != nil {
 				return err
 			}
 
 			err := func() error {
-				f, err := os.OpenFile(target, os.O_CREATE|os.O_RDWR, os.FileMode(header.Mode))
+				f, err := root.OpenFile(name, os.O_CREATE|os.O_RDWR, os.FileMode(header.Mode))
 				if err != nil {
 					return err
 				}
@@ -153,11 +163,11 @@ func gzipUntar(dst string, r io.Reader, subDir string) error {
 			}
 
 		case tar.TypeSymlink:
-			if err := os.MkdirAll(filepath.Dir(target), os.ModePerm); err != nil {
+			if err := root.MkdirAll(filepath.Dir(name), os.ModePerm); err != nil {
 				return err
 			}
 
-			if err := os.Symlink(header.Linkname, target); err != nil {
+			if err := root.Symlink(header.Linkname, name); err != nil {
 				return err
 			}
 		}
@@ -180,7 +190,10 @@ func remoteResolveRef(ctx context.Context, remote string, ref string) (string, e
 }
 
 func (p *GitPackage) Install(ctx context.Context, name, dir, version string) (string, error) {
-	destPath := path.Join(dir, name)
+	// refuse early, before downloading anything
+	if err := checkName(name); err != nil {
+		return "", err
+	}
 
 	pkgh := sha256.Sum256([]byte(fmt.Sprintf("jsonnetpkg-%s-%s", strings.Replace(name, "/", "-", -1), strings.Replace(version, "/", "-", -1))))
 	// using 16 bytes should be a good middle ground between length and collision resistance
@@ -221,18 +234,18 @@ func (p *GitPackage) Install(ctx context.Context, name, dir, version string) (st
 
 				// Move the extracted directory to its final destination
 				if err == nil {
-					if err := os.MkdirAll(filepath.Dir(destPath), os.ModePerm); err != nil {
-						panic(err)
-					}
-					if err := os.Rename(path.Join(tmpDir, p.Source.Subdir), destPath); err != nil {
-						panic(err)
-					}
+					err = moveInto(dir, tmpDir, p.Source.Subdir, name)
 				}
 			}
 		}
 
 		if err == nil {
 			return commitSha, nil
+		}
+
+		var unsafe *unsafePathError
+		if errors.As(err, &unsafe) {
+			return "", err
 		}
 
 		// The repository may be private or the archive download may not work
@@ -317,19 +330,8 @@ func (p *GitPackage) Install(ctx context.Context, name, dir, version string) (st
 		return "", err
 	}
 
-	err = os.MkdirAll(path.Dir(destPath), os.ModePerm)
-	if err != nil {
-		return "", errors.Wrap(err, "failed to create parent path")
-	}
-
-	err = os.RemoveAll(destPath)
-	if err != nil {
-		return "", errors.Wrap(err, "failed to clean previous destination path")
-	}
-
-	err = os.Rename(path.Join(tmpDir, p.Source.Subdir), destPath)
-	if err != nil {
-		return "", errors.Wrap(err, "failed to move package")
+	if err := moveInto(dir, tmpDir, p.Source.Subdir, name); err != nil {
+		return "", err
 	}
 
 	return commitHash, nil

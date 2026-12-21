@@ -5,7 +5,6 @@ go 1.27.0
 require (
 	github.com/elliotchance/orderedmap/v2 v2.2.0
 	github.com/fatih/color v1.13.0
-	github.com/pkg/errors v0.9.1
 	github.com/stretchr/testify v1.7.4
 	gopkg.in/alecthomas/kingpin.v2 v2.2.6
 )

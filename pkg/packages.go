@@ -18,6 +18,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -25,7 +26,6 @@ import (
 	"strings"
 
 	"github.com/fatih/color"
-	"github.com/pkg/errors"
 
 	"github.com/jsonnet-bundler/jsonnet-bundler/pkg/jsonnetfile"
 	v1 "github.com/jsonnet-bundler/jsonnet-bundler/spec/v1"
@@ -155,7 +155,7 @@ func linkLegacy(vendorDir string, locks *deps.Ordered) error {
 
 		legacyName := d.LegacyName()
 		if err := checkName(legacyName); err != nil {
-			return errors.Wrapf(err, "linking legacy name of %s", d.Name())
+			return fmt.Errorf("linking legacy name of %s: %w", d.Name(), err)
 		}
 		pkgName := d.Name()
 
@@ -173,7 +173,7 @@ func linkLegacy(vendorDir string, locks *deps.Ordered) error {
 			return r.Symlink(pkgName, legacyName)
 		})
 		if err != nil {
-			return errors.Wrapf(err, "linking legacy name of %s", d.Name())
+			return fmt.Errorf("linking legacy name of %s: %w", d.Name(), err)
 		}
 	}
 	return nil
@@ -239,12 +239,12 @@ func ensure(direct *deps.Ordered, vendorDir, pathToParentModule string, locks *d
 
 		// either not present or not intact: download again
 		if err := removeBelow(vendorDir, d.Name()); err != nil {
-			return nil, errors.Wrapf(err, "installing %s", d.Name())
+			return nil, fmt.Errorf("installing %s: %w", d.Name(), err)
 		}
 
 		locked, err := download(d, vendorDir, pathToParentModule)
 		if err != nil {
-			return nil, errors.Wrap(err, "downloading")
+			return nil, fmt.Errorf("error downloading: %w", err)
 		}
 		if expectedSum != "" && locked.Sum != expectedSum {
 			return nil, fmt.Errorf("checksum mismatch for %s. Expected %s but got %s", d.Name(), expectedSum, locked.Sum)

@@ -16,13 +16,13 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io/ioutil"
 	"log"
 	"os"
 	"path/filepath"
 	"reflect"
 
-	"github.com/pkg/errors"
 	"gopkg.in/alecthomas/kingpin.v2"
 
 	"github.com/jsonnet-bundler/jsonnet-bundler/pkg"
@@ -110,7 +110,7 @@ func depEqual(d1, d2 deps.Dependency) bool {
 func writeJSONFile(name string, d interface{}) error {
 	b, err := json.MarshalIndent(d, "", "  ")
 	if err != nil {
-		return errors.Wrap(err, "encoding json")
+		return fmt.Errorf("encoding json error: %w", err)
 	}
 	b = append(b, []byte("\n")...)
 

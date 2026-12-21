@@ -21,6 +21,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"io/ioutil"
@@ -33,7 +34,6 @@ import (
 	"strings"
 
 	"github.com/fatih/color"
-	"github.com/pkg/errors"
 
 	"github.com/jsonnet-bundler/jsonnet-bundler/spec/v1/deps"
 )
@@ -199,7 +199,7 @@ func (p *GitPackage) Install(ctx context.Context, name, dir, version string) (st
 	// using 16 bytes should be a good middle ground between length and collision resistance
 	tmpDir, err := ioutil.TempDir(filepath.Join(dir, ".tmp"), hex.EncodeToString(pkgh[:16]))
 	if err != nil {
-		return "", errors.Wrap(err, "failed to create tmp dir")
+		return "", fmt.Errorf("failed to create tmp dir: %w", err)
 	}
 	defer os.RemoveAll(tmpDir)
 
@@ -244,7 +244,7 @@ func (p *GitPackage) Install(ctx context.Context, name, dir, version string) (st
 		}
 
 		var unsafe *unsafePathError
-		if errors.As(err, &unsafe) {
+		if errors.Is(err, unsafe) {
 			return "", err
 		}
 

@@ -16,10 +16,10 @@ package jsonnetfile
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io/ioutil"
 	"os"
-
-	"github.com/pkg/errors"
 
 	v0 "github.com/jsonnet-bundler/jsonnet-bundler/spec/v0"
 	v1 "github.com/jsonnet-bundler/jsonnet-bundler/spec/v1"
@@ -66,12 +66,12 @@ func Unmarshal(bytes []byte) (v1.JsonnetFile, error) {
 	case v0.Version:
 		var mv0 v0.JsonnetFile
 		if err := json.Unmarshal(bytes, &mv0); err != nil {
-			return m, errors.Wrap(err, "failed to unmarshal jsonnetfile")
+			return m, fmt.Errorf("failed to unmarshal jsonnetfile: %w", err)
 		}
 		return v1.FromV0(mv0)
 	case v1.Version:
 		if err := json.Unmarshal(bytes, &m); err != nil {
-			return m, errors.Wrap(err, "failed to unmarshal v1 file")
+			return m, fmt.Errorf("failed to unmarshal v1 file: %w", err)
 		}
 		return m, nil
 	default:

@@ -16,11 +16,11 @@ package pkg
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 
 	"github.com/fatih/color"
-	"github.com/pkg/errors"
 
 	"github.com/jsonnet-bundler/jsonnet-bundler/spec/v1/deps"
 )
@@ -38,7 +38,7 @@ func NewLocalPackage(source *deps.Local) Interface {
 func (p *LocalPackage) Install(ctx context.Context, name, dir, version string) (lockVersion string, err error) {
 	wd, err := os.Getwd()
 	if err != nil {
-		return "", errors.Wrap(err, "failed to get current working directory")
+		return "", fmt.Errorf("failed to get current working directory: %w", err)
 	}
 
 	oldname := filepath.Join(wd, p.Source.Directory)
@@ -53,19 +53,19 @@ func (p *LocalPackage) Install(ctx context.Context, name, dir, version string) (
 
 	err = removeBelow(dir, name)
 	if err != nil {
-		return "", errors.Wrap(err, "failed to clean previous destination path")
+		return "", fmt.Errorf("failed to clean previous destination path: %w", err)
 	}
 
 	_, err = os.Stat(oldname)
 	if os.IsNotExist(err) {
-		return "", errors.Wrap(err, "symlink destination path does not exist")
+		return "", fmt.Errorf("symlink destination path does not exist: %w", err)
 	}
 
 	err = withRoot(dir, func(r *os.Root) error {
 		return r.Symlink(linkname, name)
 	})
 	if err != nil {
-		return "", errors.Wrap(err, "failed to create symlink for local dependency")
+		return "", fmt.Errorf("failed to create symlink for local dependency: %w", err)
 	}
 
 	color.Magenta("LOCAL %s -> %s", name, oldname)

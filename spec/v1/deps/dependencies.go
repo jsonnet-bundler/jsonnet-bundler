@@ -14,8 +14,10 @@
 package deps
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/elliotchance/orderedmap/v2"
 )
@@ -41,6 +43,25 @@ func Parse(dir, uri string) *Dependency {
 	}
 
 	return parseLocal(dir, uri)
+}
+
+// Validate returns an error if any part of the dependency that is used to
+// build a path below the vendor directory could point outside of it.
+func (d Dependency) Validate() error {
+	if d.Source.GitSource != nil {
+		if err := d.Source.GitSource.Validate(); err != nil {
+			return err
+		}
+	}
+	if n := d.LegacyNameCompat; n != "" {
+		if strings.HasPrefix(n, "/") || filepath.IsAbs(n) {
+			return fmt.Errorf("invalid name %q: absolute paths are not allowed", n)
+		}
+		if err := validatePath(n, false); err != nil {
+			return fmt.Errorf("invalid name %q: %w", n, err)
+		}
+	}
+	return nil
 }
 
 func (d Dependency) Name() string {

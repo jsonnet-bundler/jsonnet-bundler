@@ -1,6 +1,6 @@
 module github.com/jsonnet-bundler/jsonnet-bundler
 
-go 1.18
+go 1.27.0
 
 require (
 	github.com/elliotchance/orderedmap/v2 v2.2.0

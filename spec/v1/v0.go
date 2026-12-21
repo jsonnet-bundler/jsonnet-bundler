@@ -14,6 +14,7 @@
 package spec
 
 import (
+	"fmt"
 	"path/filepath"
 
 	v0 "github.com/jsonnet-bundler/jsonnet-bundler/spec/v0"
@@ -30,7 +31,11 @@ func FromV0(mv0 v0.JsonnetFile) (JsonnetFile, error) {
 
 		switch {
 		case old.Source.GitSource != nil:
-			d = *deps.Parse("", old.Source.GitSource.Remote)
+			p := deps.Parse("", old.Source.GitSource.Remote)
+			if p == nil || p.Source.GitSource == nil {
+				return m, fmt.Errorf("dependency %s: unable to parse git url %q", name, old.Source.GitSource.Remote)
+			}
+			d = *p
 
 			if old.Source.GitSource.Subdir != "" {
 				subdir := filepath.Clean("/" + old.Source.GitSource.Subdir)
@@ -44,6 +49,9 @@ func FromV0(mv0 v0.JsonnetFile) (JsonnetFile, error) {
 		d.Sum = old.Sum
 		d.Version = old.Version
 		d.LegacyNameCompat = name
+		if err := d.Validate(); err != nil {
+			return m, fmt.Errorf("dependency %s: %w", name, err)
+		}
 
 		m.Dependencies.Set(d.Name(), d)
 	}

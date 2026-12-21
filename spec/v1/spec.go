@@ -16,6 +16,7 @@ package spec
 
 import (
 	"encoding/json"
+	"fmt"
 	"sort"
 
 	"github.com/jsonnet-bundler/jsonnet-bundler/spec/v1/deps"
@@ -60,6 +61,9 @@ func (jf *JsonnetFile) UnmarshalJSON(data []byte) error {
 
 	jf.Dependencies = deps.NewOrdered()
 	for _, d := range s.Dependencies {
+		if err := d.Validate(); err != nil {
+			return fmt.Errorf("dependency %s: %w", d.Name(), err)
+		}
 		jf.Dependencies.Set(d.Name(), d)
 	}
 
